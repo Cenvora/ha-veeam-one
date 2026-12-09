@@ -31,7 +31,7 @@ class VeeamOneApiError(Exception):
 def ssl_context(verify_ssl: bool) -> ssl.SSLContext:
     """Home Assistant's shared SSL context.
 
-    httpx would otherwise build its own and load the CA bundle from disk inside the
+    httpx2 would otherwise build its own and load the CA bundle from disk inside the
     event loop.
     """
     return get_default_context() if verify_ssl else get_default_no_verify_context()

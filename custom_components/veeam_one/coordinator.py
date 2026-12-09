@@ -26,7 +26,8 @@ class Collection:
     """A Veeam ONE collection endpoint.
 
     Collections with an `id_key` give each resource its own device; the rest are only
-    counted. `status_key` names the field holding the resource's health.
+    counted. `status_key` names the field holding the resource's health. Collections with
+    a `min_api_version` are only fetched from servers speaking that API version or newer.
     """
 
     label: str
@@ -34,6 +35,17 @@ class Collection:
     model: str | None = None
     id_key: str | None = None
     status_key: str | None = None
+    min_api_version: str | None = None
+
+    def supported_by(self, api_version: str) -> bool:
+        """Whether the given API version has this collection's endpoint."""
+        return self.min_api_version is None or _version_key(api_version) >= _version_key(
+            self.min_api_version
+        )
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
 
 
 COLLECTIONS: dict[str, Collection] = {
@@ -64,6 +76,14 @@ COLLECTIONS: dict[str, Collection] = {
         "VBR Repository",
         "repositoryId",
         "state",
+    ),
+    "application_backups": Collection(
+        "VBR Application Backups",
+        "veeam_backup_replication_protected_data.protected_data_vbr_get_all_application_backup_repositories",
+        "VBR Application Backup",
+        "applicationBackupRepositoryId",
+        "lastBackupStatus",
+        min_api_version="2.4",
     ),
     "servers": Collection(
         "VBR Backup Servers",
@@ -337,6 +357,10 @@ class VeeamOneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.entry_id = entry.entry_id
         self.client = client
         self.api_version = api_version
+        # The collections this server's API version has; the rest are never requested.
+        self.collections = {
+            key: spec for key, spec in COLLECTIONS.items() if spec.supported_by(api_version)
+        }
         # Why each endpoint failed on the latest update, for diagnostics
         self.errors: dict[str, str] = {}
         # Collections fetched successfully in the latest update; only these are pruned.
@@ -401,7 +425,7 @@ class VeeamOneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._optional("license_usage", self._fetch(LICENSE_USAGE), {}),
                     self._optional("alarms", self._alarms(), []),
                     asyncio.gather(
-                        *(self._collection(key, spec) for key, spec in COLLECTIONS.items())
+                        *(self._collection(key, spec) for key, spec in self.collections.items())
                     ),
                 )
         except VeeamAuthenticationError as err:
@@ -418,7 +442,7 @@ class VeeamOneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         totals: dict[str, int] = dict(previous.get("totals", {}))
         resources: dict[str, dict[str, dict[str, Any]]] = dict(previous.get("resources", {}))
         self.fetched = set()
-        for (key, spec), result in zip(COLLECTIONS.items(), results, strict=True):
+        for (key, spec), result in zip(self.collections.items(), results, strict=True):
             if result is None:
                 continue
             items, total = result

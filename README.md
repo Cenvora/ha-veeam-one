@@ -8,7 +8,7 @@
 Veeam ONE Integration for Home Assistant
 </h1>
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Cenvora&repository=ha-veeam-one&category=integration)
 
 A Home Assistant custom integration that monitors Veeam ONE: triggered alarms, licensing, and
 the health of the jobs, repositories and servers Veeam ONE watches.
@@ -28,7 +28,7 @@ This project is an independent, open source project. It is not affiliated with, 
 
 ## Requirements
 
-- Home Assistant 2026.8 or newer
+- Home Assistant 2026.11 or newer
 - Veeam ONE with Veeam ONE Web Services (the REST API) installed
 - A Veeam ONE account that can sign in to the Veeam ONE Web Client. A read-only role is enough
   for monitoring; resolving alarms needs a role that can resolve alarms in Veeam ONE
@@ -42,24 +42,29 @@ Pick a specific version to pin it instead.
 
 | Veeam ONE Version | API Version | Notes |
 | ----------------- | ----------- | ----- |
-| 13.0.1            | `2.3`       | Default |
+| 13.2              | `2.4`       | Adds application backups (VBR Plug-ins) |
+| 13.0.1            | `2.3`       | Default when detection fails |
 
 Servers that only serve API 2.1 or 2.2 aren't supported yet.
 
 ## Installation
-### HACS (Recommended)
+### Marketplace (Recommended)
 
-Have [HACS](https://hacs.xyz/) installed, this will allow you to update easily.
+Home Assistant 2026.11 and newer has the Marketplace built in, under **Settings > Marketplace**
+(it replaces HACS and uses the same catalog), so updates show up like any other.
 
-* Adding ha-veeam-one to HACS can be using this button:
+* Open ha-veeam-one in your Marketplace with this button:
 
-[![image](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Cenvora&repository=ha-veeam-one&category=integration)
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Cenvora&repository=ha-veeam-one&category=integration)
 
 > [!NOTE]
-> If the button above doesn't work, add `https://github.com/Cenvora/ha-veeam-one` as a custom repository of type Integration in HACS.
+> If the button above doesn't work, add `https://github.com/Cenvora/ha-veeam-one` as a custom repository of type Integration in **Settings > Marketplace**.
 
 * Click install on the `Veeam ONE` integration.
 * Restart Home Assistant.
+* Set it up with this button, or under **Settings > Devices & services > Add integration**:
+
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=veeam_one)
 
 <details><summary>Manual Install</summary>
 
@@ -228,8 +233,8 @@ Click **Import blueprint**, then create automations from it under
 **Settings → Automations & scenes → Blueprints**.
 
 > [!NOTE]
-> Blueprints are not installed by HACS — Home Assistant has no mechanism for an integration to
-> ship them, and HACS has no blueprint category. The import links below fetch them from this
+> Blueprints are not installed by the Marketplace — Home Assistant has no mechanism for an integration to
+> ship them, and the Marketplace has no blueprint category. The import links below fetch them from this
 > repository directly.
 
 ### Alarm triggered

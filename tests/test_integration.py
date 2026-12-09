@@ -250,6 +250,39 @@ async def test_migration_clears_old_registry_entries(hass: HomeAssistant, fake) 
     assert not hass.states.async_entity_ids("button")
 
 
+async def test_application_backups_are_skipped_before_api_2_4(hass: HomeAssistant, fake) -> None:
+    from custom_components.veeam_one.diagnostics import async_get_config_entry_diagnostics
+
+    entry = await _setup(hass)  # the fixture's server speaks 2.3
+    called = [operation for operation, _ in fake.calls]
+    assert COLLECTIONS["application_backups"].operation not in called
+    assert COLLECTIONS["m365_repositories"].operation in called
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    assert "application_backups" not in diagnostics["collections"]
+    assert diagnostics["collections"]["m365_repositories"]["fetched"] is True
+
+
+async def test_application_backups_are_fetched_on_api_2_4(hass: HomeAssistant, fake) -> None:
+    operation = COLLECTIONS["application_backups"].operation
+    fake.responses[operation] = _page(
+        [
+            {
+                "applicationBackupRepositoryId": 7,
+                "name": "SQL plug-in",
+                "lastBackupStatus": "Failed",
+            }
+        ]
+    )
+    with patch(
+        "custom_components.veeam_one.api_version.detect_api_version",
+        AsyncMock(return_value="2.4"),
+    ):
+        await _setup(hass)
+    assert operation in [called for called, _ in fake.calls]
+    assert _state(hass, "sensor.veeam_one_vbr_application_backups").state == "1"
+    assert _state(hass, "binary_sensor.veeam_one_vbr_application_backups_problem").state == "on"
+
+
 async def test_diagnostics_redact_secrets(hass: HomeAssistant, fake) -> None:
     from custom_components.veeam_one.diagnostics import async_get_config_entry_diagnostics
 

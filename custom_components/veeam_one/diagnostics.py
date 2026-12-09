@@ -11,7 +11,7 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
 from .api_version import configured_api_version
-from .coordinator import COLLECTIONS, VeeamOneCoordinator
+from .coordinator import VeeamOneCoordinator
 
 TO_REDACT = {
     CONF_HOST,
@@ -65,6 +65,6 @@ async def async_get_config_entry_diagnostics(
                 "devices": len(data.get("resources", {}).get(key, {})),
                 "fetched": key in coordinator.fetched,
             }
-            for key in COLLECTIONS
+            for key in coordinator.collections
         },
     }
