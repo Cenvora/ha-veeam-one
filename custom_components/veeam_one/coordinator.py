@@ -284,14 +284,22 @@ LICENSE_USAGE = "licensing.licensing_get_current_usage"
 TRIGGERED_ALARMS = "alarms.alarms_get_triggered_alarms"
 RESOLVE_ALARMS = "alarms.alarms_resolve_triggered_alarms"
 
+# Operations every API version is called with, whatever collections it supports.
+SERVICE_OPERATIONS = (SERVICE_INFO, LICENSE_INFO, LICENSE_USAGE, TRIGGERED_ALARMS, RESOLVE_ALARMS)
+
 OPERATIONS = (
-    SERVICE_INFO,
-    LICENSE_INFO,
-    LICENSE_USAGE,
-    TRIGGERED_ALARMS,
-    RESOLVE_ALARMS,
+    *SERVICE_OPERATIONS,
     *(collection.operation for collection in COLLECTIONS.values()),
 )
+
+
+def operations_for(api_version: str) -> tuple[str, ...]:
+    """The SDK operations the integration calls on a server speaking this API version."""
+    return (
+        *SERVICE_OPERATIONS,
+        *(c.operation for c in COLLECTIONS.values() if c.supported_by(api_version)),
+    )
+
 
 # Statuses across the job, repository, server and proxy enums that mean something is wrong.
 # "Unknown" (and a missing status) is neither healthy nor a problem.
