@@ -34,9 +34,8 @@ class ConnectedSensor(VeeamOneEntity, BinarySensorEntity):
     def available(self) -> bool:
         return True
 
-    @property
-    def is_on(self) -> bool:
-        return self.coordinator.last_update_success
+    def _update_attrs(self) -> None:
+        self._attr_is_on = self.coordinator.last_update_success
 
 
 class LicenseExpiredSensor(VeeamOneEntity, BinarySensorEntity):
@@ -48,12 +47,9 @@ class LicenseExpiredSensor(VeeamOneEntity, BinarySensorEntity):
         super().__init__(coordinator, key, key)
         self.field = field
 
-    @property
-    def is_on(self) -> bool | None:
+    def _update_attrs(self) -> None:
         expiration = parse_timestamp(self.coordinator.data.get("license", {}).get(self.field))
-        if expiration is None:
-            return None
-        return expiration <= datetime.now(timezone.utc)
+        self._attr_is_on = None if expiration is None else expiration <= datetime.now(timezone.utc)
 
 
 class CollectionProblemSensor(VeeamOneEntity, BinarySensorEntity):
@@ -70,12 +66,11 @@ class CollectionProblemSensor(VeeamOneEntity, BinarySensorEntity):
         )
         self.key = key
 
-    @property
-    def is_on(self) -> bool | None:
+    def _update_attrs(self) -> None:
         status_key = COLLECTIONS[self.key].status_key
         items = self.coordinator.data.get("resources", {}).get(self.key, {}).values()
         known = [p for item in items if (p := is_problem(item.get(status_key))) is not None]
-        return any(known) if known else None
+        self._attr_is_on = any(known) if known else None
 
 
 class ResourceProblemSensor(ResourceEntity, BinarySensorEntity):
@@ -86,9 +81,8 @@ class ResourceProblemSensor(ResourceEntity, BinarySensorEntity):
     def __init__(self, coordinator: VeeamOneCoordinator, key: str, object_id: str) -> None:
         super().__init__(coordinator, key, object_id, "problem", "problem")
 
-    @property
-    def is_on(self) -> bool | None:
-        return is_problem(self.item().get(self.collection.status_key or ""))
+    def _update_attrs(self) -> None:
+        self._attr_is_on = is_problem(self.item().get(self.collection.status_key or ""))
 
 
 def _entities(coordinator: VeeamOneCoordinator) -> list[VeeamOneEntity]:
