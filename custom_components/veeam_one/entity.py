@@ -81,9 +81,9 @@ class VeeamOneEntity(CoordinatorEntity[VeeamOneCoordinator], Entity):
         if placeholders:
             self._attr_translation_placeholders = placeholders
         self._attr_unique_id = f"{coordinator.entry_id}_{key}"
+        self._attr_device_info = self._server_device_info()
 
-    @property
-    def device_info(self) -> DeviceInfo:
+    def _server_device_info(self) -> DeviceInfo:
         return DeviceInfo(
             identifiers={(DOMAIN, self.coordinator.entry_id)},
             name=DEFAULT_NAME,
@@ -91,6 +91,24 @@ class VeeamOneEntity(CoordinatorEntity[VeeamOneCoordinator], Entity):
             model=DEFAULT_NAME,
             sw_version=self.coordinator.data.get("service", {}).get("version"),
         )
+
+    def _update_attrs(self) -> None:
+        """Copy the state from the coordinator data into the _attr_ values.
+
+        Home Assistant caches entity properties and reads the _attr_ values, so each
+        entity recomputes its state once per coordinator update instead of on every read.
+        """
+
+    async def async_added_to_hass(self) -> None:
+        """Compute the first values before Home Assistant writes the initial state."""
+        await super().async_added_to_hass()
+        self._update_attrs()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Recompute the values, then write the state."""
+        self._update_attrs()
+        super()._handle_coordinator_update()
 
     async def async_will_remove_from_hass(self) -> None:
         # Forget the entity so it is re-added if its resource comes back.
@@ -113,9 +131,9 @@ class ResourceEntity(VeeamOneEntity):
         self.collection_key = key
         self.collection = COLLECTIONS[key]
         self.object_id = object_id
+        self._attr_device_info = self._resource_device_info()
 
-    @property
-    def device_info(self) -> DeviceInfo:
+    def _resource_device_info(self) -> DeviceInfo:
         item = self.item()
         return DeviceInfo(
             identifiers={

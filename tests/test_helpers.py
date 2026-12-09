@@ -13,6 +13,7 @@ from custom_components.veeam_one.coordinator import (
     OPERATIONS,
     as_dict,
     is_problem,
+    operations_for,
     resource_name,
 )
 from custom_components.veeam_one.entity import active_alarms, parse_timestamp
@@ -34,11 +35,19 @@ def test_every_operation_exists_in_the_sdk():
     import importlib
 
     for version in API_VERSIONS:
-        prepare_sdk(version, OPERATIONS)
+        operations = operations_for(version)
+        prepare_sdk(version, operations)
         package = VERSION_TO_PACKAGE[version]
-        for operation in OPERATIONS:
+        for operation in operations:
             module = importlib.import_module(f"{package}.api.{operation}")
             assert hasattr(module, "asyncio_detailed")
+
+
+def test_operations_for_gates_newer_collections_by_api_version():
+    gated = COLLECTIONS["application_backups"].operation
+    assert gated not in operations_for("2.3")
+    assert gated in operations_for("2.4")
+    assert set(operations_for("2.4")) == set(OPERATIONS)
 
 
 def test_device_collections_name_their_own_id_and_status():

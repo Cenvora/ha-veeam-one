@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import voluptuous as vol
+import probatio
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -19,11 +19,13 @@ from .const import (
 from .coordinator import RESOLVE_ALARMS, VeeamOneCoordinator
 from .sdk import fetch, model
 
-RESOLVE_ALARM_SCHEMA = vol.Schema(
+RESOLVE_ALARM_SCHEMA = probatio.Schema(
     {
-        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
-        vol.Required(ATTR_ALARM_IDS): vol.All(cv.ensure_list, [vol.Coerce(int)], vol.Length(min=1)),
-        vol.Optional(ATTR_COMMENT, default=DEFAULT_RESOLVE_COMMENT): cv.string,
+        probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Required(ATTR_ALARM_IDS): probatio.All(
+            cv.ensure_list, [probatio.Coerce(int)], probatio.Length(min=1)
+        ),
+        probatio.Optional(ATTR_COMMENT, default=DEFAULT_RESOLVE_COMMENT): cv.string,
     }
 )
 

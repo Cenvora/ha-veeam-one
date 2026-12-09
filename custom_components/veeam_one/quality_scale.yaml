@@ -65,10 +65,10 @@ rules:
   inject-websession:
     status: todo
     comment: >
-      veeam-one's VeeamClient builds its own httpx client per token, binding the base URL
+      veeam-one's VeeamClient builds its own httpx2 client per token, binding the base URL
       and bearer token into it, so Home Assistant's shared client can't be passed in yet.
       It does use Home Assistant's shared SSL context, and API detection uses the shared
-      httpx client. Needs a veeam-one change to accept a client and set the auth header
+      httpx2 client. Needs a veeam-one change to accept a client and set the auth header
       per request.
   strict-typing:
     status: todo

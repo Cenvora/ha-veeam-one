@@ -40,9 +40,8 @@ class VersionSensor(VeeamOneEntity, SensorEntity):
     def __init__(self, coordinator: VeeamOneCoordinator) -> None:
         super().__init__(coordinator, "version", "version")
 
-    @property
-    def native_value(self) -> str | None:
-        return self.coordinator.data.get("service", {}).get("version")
+    def _update_attrs(self) -> None:
+        self._attr_native_value = self.coordinator.data.get("service", {}).get("version")
 
 
 class AlarmCountSensor(VeeamOneEntity, SensorEntity):
@@ -55,14 +54,12 @@ class AlarmCountSensor(VeeamOneEntity, SensorEntity):
         super().__init__(coordinator, f"{label.lower()}_alarms", f"{label.lower()}_alarms")
         self.status = status
 
-    @property
-    def native_value(self) -> int:
-        return len(active_alarms(self.coordinator.data, self.status))
+    def _update_attrs(self) -> None:
+        self._attr_native_value = len(active_alarms(self.coordinator.data, self.status))
+        if not self.status:
+            self._attr_extra_state_attributes = self._alarm_list()
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any] | None:
-        if self.status:
-            return None
+    def _alarm_list(self) -> dict[str, Any]:
         alarms = sorted(
             active_alarms(self.coordinator.data),
             key=lambda alarm: str(alarm.get("triggeredTime") or ""),
@@ -95,10 +92,9 @@ class LicenseSensor(VeeamOneEntity, SensorEntity):
             self._attr_entity_registry_enabled_default = False
         self.field = field
 
-    @property
-    def native_value(self) -> Any:
+    def _update_attrs(self) -> None:
         value = self.coordinator.data.get("license", {}).get(self.field)
-        return value if isinstance(value, (str, int, float)) else None
+        self._attr_native_value = value if isinstance(value, (str, int, float)) else None
 
 
 class LicenseDaysRemainingSensor(VeeamOneEntity, SensorEntity):
@@ -113,8 +109,10 @@ class LicenseDaysRemainingSensor(VeeamOneEntity, SensorEntity):
         super().__init__(coordinator, key, translation_key)
         self.field = field
 
-    @property
-    def native_value(self) -> int | None:
+    def _update_attrs(self) -> None:
+        self._attr_native_value = self._days_remaining()
+
+    def _days_remaining(self) -> int | None:
         expiration = parse_timestamp(self.coordinator.data.get("license", {}).get(self.field))
         if expiration is None:
             return None
@@ -149,9 +147,9 @@ class LicenseUsageSensor(VeeamOneEntity, SensorEntity):
         self.unit = unit
         self.field = field
 
-    @property
-    def native_value(self) -> float | int | None:
-        return _number(_license_unit(self.coordinator.data, self.unit).get(self.field))
+    def _update_attrs(self) -> None:
+        unit = _license_unit(self.coordinator.data, self.unit)
+        self._attr_native_value = _number(unit.get(self.field))
 
 
 class LicenseUsagePercentageSensor(VeeamOneEntity, SensorEntity):
@@ -169,13 +167,12 @@ class LicenseUsagePercentageSensor(VeeamOneEntity, SensorEntity):
         )
         self.unit = unit
 
-    @property
-    def native_value(self) -> float | None:
+    def _update_attrs(self) -> None:
         unit = _license_unit(self.coordinator.data, self.unit)
         used, licensed = _number(unit.get("used")), _number(unit.get("licensed"))
-        if used is None or not licensed:
-            return None
-        return round(used * 100 / licensed, 1)
+        self._attr_native_value = (
+            None if used is None or not licensed else round(used * 100 / licensed, 1)
+        )
 
 
 class CollectionCountSensor(VeeamOneEntity, SensorEntity):
@@ -189,9 +186,8 @@ class CollectionCountSensor(VeeamOneEntity, SensorEntity):
         )
         self.key = key
 
-    @property
-    def native_value(self) -> int | None:
-        return self.coordinator.data.get("totals", {}).get(self.key)
+    def _update_attrs(self) -> None:
+        self._attr_native_value = self.coordinator.data.get("totals", {}).get(self.key)
 
 
 class CollectionHealthSensor(VeeamOneEntity, SensorEntity):
@@ -209,14 +205,11 @@ class CollectionHealthSensor(VeeamOneEntity, SensorEntity):
         )
         self.key = key
 
-    @property
-    def native_value(self) -> float | None:
+    def _update_attrs(self) -> None:
         status_key = COLLECTIONS[self.key].status_key
         items = self.coordinator.data.get("resources", {}).get(self.key, {}).values()
         known = [p for item in items if (p := is_problem(item.get(status_key))) is not None]
-        if not known:
-            return None
-        return round(known.count(False) * 100 / len(known), 1)
+        self._attr_native_value = round(known.count(False) * 100 / len(known), 1) if known else None
 
 
 class ResourceStatusSensor(ResourceEntity, SensorEntity):
@@ -225,15 +218,14 @@ class ResourceStatusSensor(ResourceEntity, SensorEntity):
     def __init__(self, coordinator: VeeamOneCoordinator, key: str, object_id: str) -> None:
         super().__init__(coordinator, key, object_id, "status", "status")
 
-    @property
-    def native_value(self) -> str | None:
-        value = self.item().get(self.collection.status_key or "")
-        return None if value is None else str(value)
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _update_attrs(self) -> None:
+        item = self.item()
+        value = item.get(self.collection.status_key or "")
+        self._attr_native_value = None if value is None else str(value)
         promoted = {self.collection.status_key, *FIELDS}
-        return {key: value for key, value in self.item().items() if key not in promoted}
+        self._attr_extra_state_attributes = {
+            key: value for key, value in item.items() if key not in promoted
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,12 +277,12 @@ class ResourceFieldSensor(ResourceEntity, SensorEntity):
         if spec.device_class == SensorDeviceClass.DATA_SIZE:
             self._attr_suggested_unit_of_measurement = UnitOfInformation.GIBIBYTES
 
-    @property
-    def native_value(self) -> Any:
+    def _update_attrs(self) -> None:
         value = self.item().get(self.field)
         if self.device_class == SensorDeviceClass.TIMESTAMP:
-            return parse_timestamp(value)
-        return value if isinstance(value, (int, float)) else None
+            self._attr_native_value = parse_timestamp(value)
+        else:
+            self._attr_native_value = value if isinstance(value, (int, float)) else None
 
 
 class ResourceFreePercentSensor(ResourceEntity, SensorEntity):
@@ -302,8 +294,10 @@ class ResourceFreePercentSensor(ResourceEntity, SensorEntity):
     def __init__(self, coordinator: VeeamOneCoordinator, key: str, object_id: str) -> None:
         super().__init__(coordinator, key, object_id, "free_percent", "free_space_percentage")
 
-    @property
-    def native_value(self) -> float | None:
+    def _update_attrs(self) -> None:
+        self._attr_native_value = self._free_percent()
+
+    def _free_percent(self) -> float | None:
         item = self.item()
         capacity, free = item.get("capacityBytes"), item.get("freeSpaceBytes")
         if not isinstance(capacity, (int, float)) or not capacity:

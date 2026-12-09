@@ -7,7 +7,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-import voluptuous as vol
+import probatio
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -107,13 +107,17 @@ def _api_version_selector() -> selector.SelectSelector:
     )
 
 
-def _connection_schema(defaults: Mapping[str, Any]) -> dict[vol.Marker, Any]:
+def _connection_schema(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any]:
     return {
-        vol.Required(CONF_HOST, default=defaults.get(CONF_HOST, vol.UNDEFINED)): cv.string,
-        vol.Required(CONF_PORT, default=defaults.get(CONF_PORT, DEFAULT_PORT)): cv.port,
-        vol.Required(CONF_USERNAME, default=defaults.get(CONF_USERNAME, vol.UNDEFINED)): cv.string,
-        vol.Required(CONF_PASSWORD): cv.string,
-        vol.Optional(
+        probatio.Required(
+            CONF_HOST, default=defaults.get(CONF_HOST, probatio.UNDEFINED)
+        ): cv.string,
+        probatio.Required(CONF_PORT, default=defaults.get(CONF_PORT, DEFAULT_PORT)): cv.port,
+        probatio.Required(
+            CONF_USERNAME, default=defaults.get(CONF_USERNAME, probatio.UNDEFINED)
+        ): cv.string,
+        probatio.Required(CONF_PASSWORD): cv.string,
+        probatio.Optional(
             CONF_VERIFY_SSL, default=defaults.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)
         ): cv.boolean,
     }
@@ -144,10 +148,10 @@ class VeeamOneConfigFlow(ConfigFlow, domain=DOMAIN):
         defaults = user_input or {}
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
                     **_connection_schema(defaults),
-                    vol.Optional(
+                    probatio.Optional(
                         CONF_API_VERSION,
                         default=defaults.get(CONF_API_VERSION, AUTO_API_VERSION),
                     ): _api_version_selector(),
@@ -184,7 +188,7 @@ class VeeamOneConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=vol.Schema(_connection_schema(user_input or entry.data)),
+            data_schema=probatio.Schema(_connection_schema(user_input or entry.data)),
             errors=errors,
             description_placeholders=placeholders,
         )
@@ -209,10 +213,10 @@ class VeeamOneConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_update_reload_and_abort(entry, data_updates=user_input)
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Required(CONF_USERNAME, default=entry.data[CONF_USERNAME]): cv.string,
-                    vol.Required(CONF_PASSWORD): cv.string,
+                    probatio.Required(CONF_USERNAME, default=entry.data[CONF_USERNAME]): cv.string,
+                    probatio.Required(CONF_PASSWORD): cv.string,
                 }
             ),
             errors=errors,
@@ -238,8 +242,8 @@ class VeeamOneOptionsFlow(OptionsFlowWithReload):
             current = AUTO_API_VERSION
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(
-                {vol.Required(CONF_API_VERSION, default=current): _api_version_selector()}
+            data_schema=probatio.Schema(
+                {probatio.Required(CONF_API_VERSION, default=current): _api_version_selector()}
             ),
             errors=errors,
             description_placeholders=placeholders,

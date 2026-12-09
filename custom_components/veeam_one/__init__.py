@@ -20,7 +20,7 @@ from veeam_one import VeeamAuthenticationError
 
 from .api_version import async_resolve_api_version, configured_api_version
 from .const import CONNECT_TIMEOUT, DEFAULT_NAME, DOMAIN, LICENSE_WARNING_DAYS
-from .coordinator import OPERATIONS, VeeamOneCoordinator
+from .coordinator import VeeamOneCoordinator, operations_for
 from .entity import parse_timestamp, resource_identifier
 from .sdk import create_client, prepare_sdk
 from .services import async_setup_services
@@ -41,7 +41,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Veeam ONE."""
     api_version = await async_resolve_api_version(hass, entry.data, configured_api_version(entry))
-    await hass.async_add_executor_job(prepare_sdk, api_version, OPERATIONS)
+    await hass.async_add_executor_job(prepare_sdk, api_version, operations_for(api_version))
     client = create_client(entry.data, api_version)
     try:
         async with asyncio.timeout(CONNECT_TIMEOUT):
