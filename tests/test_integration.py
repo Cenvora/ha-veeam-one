@@ -18,6 +18,7 @@ from pytest_homeassistant.common import (
     async_fire_time_changed,
 )
 
+from custom_components.veeam_one.auth_grace import AUTH_GRACE
 from custom_components.veeam_one.const import DOMAIN, UPDATE_INTERVAL
 from custom_components.veeam_one.coordinator import (
     COLLECTIONS,
@@ -27,7 +28,7 @@ from custom_components.veeam_one.coordinator import (
     SERVICE_INFO,
     TRIGGERED_ALARMS,
 )
-from custom_components.veeam_one.sdk import VeeamOneApiError
+from custom_components.veeam_one.sdk import ApiError, AuthError, SessionError
 
 ENTRY_DATA = {
     "host": "one.example",
@@ -99,7 +100,7 @@ class FakeVeeamOne:
     async def __call__(self, client, operation, **kwargs):
         self.calls.append((operation, kwargs))
         if operation in self.failing:
-            raise VeeamOneApiError(f"{operation} returned HTTP 404")
+            raise ApiError("Not found", 404, "")
         if operation == RESOLVE_ALARMS:
             return None
         return copy.deepcopy(self.responses.get(operation, _page([])))
@@ -111,7 +112,6 @@ def fake():
     client = MagicMock()
     client.connect = AsyncMock()
     client.close = AsyncMock()
-    client.package = "veeam_one.v2_3"
     with (
         patch("custom_components.veeam_one.coordinator.fetch", fake),
         patch("custom_components.veeam_one.services.fetch", fake),
@@ -224,7 +224,7 @@ async def test_resolve_alarm_service(hass: HomeAssistant, fake) -> None:
     await _setup(hass)
     await hass.services.async_call(DOMAIN, "resolve_alarm", {"alarm_ids": [1]}, blocking=True)
     operation, kwargs = next(call for call in fake.calls if call[0] == RESOLVE_ALARMS)
-    assert kwargs["body"].triggered_alarm_ids == [1]
+    assert kwargs["body"] == {"triggeredAlarmIds": [1], "comment": kwargs["body"]["comment"]}
 
 
 async def test_migration_clears_old_registry_entries(hass: HomeAssistant, fake) -> None:
@@ -328,16 +328,21 @@ async def test_expiring_license_warns(hass: HomeAssistant, fake) -> None:
     )
 
 
-async def test_rejected_credentials_start_reauth(hass: HomeAssistant, fake) -> None:
-    from veeam_one import VeeamAuthenticationError
-
+async def test_rejected_credentials_retry_then_start_reauth(hass: HomeAssistant, fake) -> None:
     client = MagicMock()
-    client.connect = AsyncMock(side_effect=VeeamAuthenticationError("no"))
+    client.connect = AsyncMock(side_effect=AuthError("no", 401))
     client.close = AsyncMock()
     with patch("custom_components.veeam_one.create_client", return_value=client):
         entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA, minor_version=2)
         entry.add_to_hass(hass)
         await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        # A server that is still starting refuses good credentials: retry first
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+        assert hass.config_entries.flow.async_progress() == []
+        # Refusals that outlast the grace period start the reauth flow
+        hass.data[f"{DOMAIN}_auth_refused_since"][entry.entry_id] -= AUTH_GRACE
+        await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert [flow["context"]["source"] for flow in hass.config_entries.flow.async_progress()] == [
@@ -396,9 +401,48 @@ async def test_resolve_alarm_errors(hass: HomeAssistant, fake) -> None:
 
     entry = await _setup(hass)
     fake.failing.add(RESOLVE_ALARMS)
-    with pytest.raises(HomeAssistantError, match="HTTP 404"):
+    with pytest.raises(HomeAssistantError, match="Not found"):
         await hass.services.async_call(DOMAIN, "resolve_alarm", {"alarm_ids": [1]}, blocking=True)
 
     await hass.config_entries.async_unload(entry.entry_id)
     with pytest.raises(ServiceValidationError, match="No loaded Veeam ONE server"):
         await hass.services.async_call(DOMAIN, "resolve_alarm", {"alarm_ids": [1]}, blocking=True)
+
+
+async def test_rejected_session_retries_the_poll_once(hass: HomeAssistant, fake) -> None:
+    entry = await _setup(hass)
+    real = fake.__call__
+    rejected = []
+
+    async def once(client, operation, **kwargs):
+        if operation == SERVICE_INFO and not rejected:
+            rejected.append(operation)
+            raise SessionError("revoked")
+        return await real(client, operation, **kwargs)
+
+    with (
+        patch("custom_components.veeam_one.coordinator.fetch", once),
+    ):
+        await entry.runtime_data.async_refresh()
+    assert rejected == [SERVICE_INFO]
+    assert entry.runtime_data.last_update_success
+
+
+async def test_refused_credentials_while_polling_wait_out_the_grace(
+    hass: HomeAssistant, fake
+) -> None:
+    entry = await _setup(hass)
+
+    async def refuse(client, operation, **kwargs):
+        raise AuthError("no", 401)
+
+    with patch("custom_components.veeam_one.coordinator.fetch", refuse):
+        await entry.runtime_data.async_refresh()
+        assert not entry.runtime_data.last_update_success
+        assert hass.config_entries.flow.async_progress() == []
+        hass.data[f"{DOMAIN}_auth_refused_since"][entry.entry_id] -= AUTH_GRACE
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+    assert [flow["context"]["source"] for flow in hass.config_entries.flow.async_progress()] == [
+        "reauth"
+    ]

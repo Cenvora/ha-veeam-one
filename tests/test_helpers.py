@@ -1,12 +1,8 @@
 """Tests for pure helpers."""
 
-from http import HTTPStatus
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import pytest
-from veeam_one import VeeamAuthenticationError
-from veeam_one.versions import VERSION_TO_PACKAGE
+from veeam_one import supports
 
 from custom_components.veeam_one.coordinator import (
     COLLECTIONS,
@@ -17,30 +13,19 @@ from custom_components.veeam_one.coordinator import (
     resource_name,
 )
 from custom_components.veeam_one.entity import active_alarms, parse_timestamp
-from custom_components.veeam_one.sdk import API_VERSIONS, VeeamOneApiError, fetch, prepare_sdk
+from custom_components.veeam_one.sdk import API_VERSIONS, SdkClient
 from custom_components.veeam_one.sensor import _number
 
 
-class Model:
-    def to_dict(self):
-        return {"items": [{"name": "Job"}], "totalCount": 1}
-
-
 def test_as_dict():
-    assert as_dict(Model())["totalCount"] == 1
+    assert as_dict({"totalCount": 1})["totalCount"] == 1
     assert as_dict(None) == {}
 
 
 def test_every_operation_exists_in_the_sdk():
-    import importlib
-
     for version in API_VERSIONS:
-        operations = operations_for(version)
-        prepare_sdk(version, operations)
-        package = VERSION_TO_PACKAGE[version]
-        for operation in operations:
-            module = importlib.import_module(f"{package}.api.{operation}")
-            assert hasattr(module, "asyncio_detailed")
+        for operation in operations_for(version):
+            assert supports(version, operation), (version, operation)
 
 
 def test_operations_for_gates_newer_collections_by_api_version():
@@ -101,16 +86,20 @@ def test_parse_timestamp_assumes_utc():
     assert parse_timestamp(None) is None
 
 
-def _client(status: int, parsed=None):
-    response = SimpleNamespace(status_code=HTTPStatus(status), parsed=parsed)
-    return SimpleNamespace(call=AsyncMock(return_value=response), package="veeam_one.v2_3")
-
-
-async def test_fetch_raises_on_error_status():
-    with pytest.raises(VeeamOneApiError):
-        await fetch(_client(403), "about.about_get_service_info")
-    with pytest.raises(VeeamAuthenticationError):
-        await fetch(_client(401), "about.about_get_service_info")
-    assert await fetch(_client(200, {"version": "13"}), "about.about_get_service_info") == {
+async def test_sdk_client_drops_unset_params_and_trailing_underscores():
+    client = SdkClient(
+        base_url="https://one.example:1239",
+        username="u",
+        password="p",
+        api_version="2.3",
+        verify_tls=False,
+        timeout=5.0,
+    )
+    inner = AsyncMock(return_value={"version": "13"})
+    client._client = AsyncMock(call=inner)
+    assert await client.call("about_get_service_info", limit=5, filter_=None, type_="x") == {
         "version": "13"
     }
+    inner.assert_awaited_with("about_get_service_info", {"limit": 5, "type": "x"}, None)
+    await client.close()
+    assert client._client is None

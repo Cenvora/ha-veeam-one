@@ -9,7 +9,7 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant.common import MockConfigEntry
-from veeam_one import VeeamAuthenticationError
+from veeam_one import AuthError
 
 from custom_components.veeam_one.const import DOMAIN
 
@@ -30,7 +30,6 @@ def client():
     client.close = AsyncMock()
     with (
         patch("custom_components.veeam_one.config_flow.create_client", return_value=client),
-        patch("custom_components.veeam_one.config_flow.revoke", AsyncMock()),
         patch(
             "custom_components.veeam_one.api_version.detect_api_version",
             AsyncMock(return_value="2.3"),
@@ -74,7 +73,7 @@ async def test_user_flow_creates_entry(hass: HomeAssistant, client) -> None:
 @pytest.mark.parametrize(
     ("error", "other_port", "expected"),
     [
-        (VeeamAuthenticationError("no"), None, "invalid_auth"),
+        (AuthError("no", 401), None, "invalid_auth"),
         (OSError("refused"), None, "cannot_connect"),
         (OSError("refused"), 1240, "wrong_port"),
     ],
@@ -124,7 +123,7 @@ async def test_reauth_updates_credentials(hass: HomeAssistant, client) -> None:
     result = await entry.start_reauth_flow(hass)
     assert result["step_id"] == "reauth_confirm"
 
-    client.connect.side_effect = VeeamAuthenticationError("no")
+    client.connect.side_effect = AuthError("no", 401)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"username": "user", "password": "wrong"}
     )
@@ -192,7 +191,7 @@ async def test_options_flow_stores_api_version(hass: HomeAssistant, client) -> N
 
 async def test_options_flow_reports_errors(hass: HomeAssistant, client) -> None:
     entry = _entry(hass, api_version="9.9")
-    client.connect.side_effect = VeeamAuthenticationError("no")
+    client.connect.side_effect = AuthError("no", 401)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"api_version": "auto"}

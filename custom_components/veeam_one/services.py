@@ -17,7 +17,7 @@ from .const import (
     SERVICE_RESOLVE_ALARM,
 )
 from .coordinator import RESOLVE_ALARMS, VeeamOneCoordinator
-from .sdk import fetch, model
+from .sdk import fetch
 
 RESOLVE_ALARM_SCHEMA = probatio.Schema(
     {
@@ -50,19 +50,14 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def resolve_alarm(call: ServiceCall) -> None:
         coordinator = _coordinator(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
-        request = model(
-            coordinator.client,
-            "resolve_multiple_triggered_alarms_request",
-            "ResolveMultipleTriggeredAlarmsRequest",
-        )
         try:
             await fetch(
                 coordinator.client,
                 RESOLVE_ALARMS,
-                body=request(
-                    triggered_alarm_ids=call.data[ATTR_ALARM_IDS],
-                    comment=call.data[ATTR_COMMENT],
-                ),
+                body={
+                    "triggeredAlarmIds": list(call.data[ATTR_ALARM_IDS]),
+                    "comment": call.data[ATTR_COMMENT],
+                },
             )
         except Exception as err:
             raise HomeAssistantError(

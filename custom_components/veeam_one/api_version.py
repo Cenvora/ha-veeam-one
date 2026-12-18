@@ -15,9 +15,6 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.httpx_client import get_async_client
-
-from veeam_one.discovery import DEFAULT_PORTS, detect_api_version, detect_rest_api
 
 from .const import (
     AUTO_API_VERSION,
@@ -27,7 +24,7 @@ from .const import (
     DEFAULT_PORT,
     DEFAULT_VERIFY_SSL,
 )
-from .sdk import API_VERSIONS
+from .sdk import API_VERSIONS, DEFAULT_PORTS, detect_api_version, detect_rest_api
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,8 +56,7 @@ async def async_resolve_api_version(
     try:
         detected = await detect_api_version(
             f"https://{data[CONF_HOST]}:{data.get(CONF_PORT, DEFAULT_PORT)}",
-            client=get_async_client(hass, verify_ssl=verify_ssl),
-            versions=list(API_VERSIONS),
+            verify_tls=bool(verify_ssl),
         )
     except Exception as err:  # noqa: BLE001 - detection must never fail setup
         _LOGGER.debug("API version detection failed: %r", err)
@@ -91,8 +87,7 @@ async def async_find_other_port(hass: HomeAssistant, data: Mapping[str, Any]) ->
         endpoint = await detect_rest_api(
             data[CONF_HOST],
             ports=others,
-            versions=list(API_VERSIONS),
-            client=get_async_client(hass, verify_ssl=verify_ssl),
+            verify_tls=bool(verify_ssl),
         )
     except Exception as err:  # noqa: BLE001 - a failed probe just means no advice to give
         _LOGGER.debug("Port probe failed: %r", err)

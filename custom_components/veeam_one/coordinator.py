@@ -9,14 +9,14 @@ from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from veeam_one import VeeamAuthenticationError, VeeamClient
-
+from .auth_grace import auth_accepted, auth_refusal_is_final
 from .const import DOMAIN, MAX_CONCURRENT_REQUESTS, PAGE_LIMIT, UPDATE_INTERVAL, UPDATE_TIMEOUT
-from .sdk import fetch
+from .sdk import AuthError, SdkClient, SessionError, fetch, supports
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,9 +39,11 @@ class Collection:
 
     def supported_by(self, api_version: str) -> bool:
         """Whether the given API version has this collection's endpoint."""
-        return self.min_api_version is None or _version_key(api_version) >= _version_key(
+        if self.min_api_version is not None and _version_key(api_version) < _version_key(
             self.min_api_version
-        )
+        ):
+            return False
+        return supports(api_version, self.operation)
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -51,35 +53,35 @@ def _version_key(version: str) -> tuple[int, ...]:
 COLLECTIONS: dict[str, Collection] = {
     "jobs": Collection(
         "VBR Backup Jobs",
-        "veeam_backup_replication_jobs.vbr_jobs_get_vm_backup_jobs",
+        "vbr_jobs_get_vm_backup_jobs",
         "VBR Backup Job",
         "vmBackupJobUid",
         "status",
     ),
     "replication_jobs": Collection(
         "VBR Replication Jobs",
-        "veeam_backup_replication_jobs.vbr_jobs_get_vm_replication_jobs",
+        "vbr_jobs_get_vm_replication_jobs",
         "VBR Replication Job",
         "vmReplicationJobUid",
         "status",
     ),
     "copy_jobs": Collection(
         "VBR Backup Copy Jobs",
-        "veeam_backup_replication_jobs.vbr_jobs_get_backup_copy_jobs",
+        "vbr_jobs_get_backup_copy_jobs",
         "VBR Backup Copy Job",
         "backupCopyJobUid",
         "status",
     ),
     "repositories": Collection(
         "VBR Repositories",
-        "veeam_backup_replication_infrastructure.vbr_get_regular_repositories",
+        "vbr_get_regular_repositories",
         "VBR Repository",
         "repositoryId",
         "state",
     ),
     "application_backups": Collection(
         "VBR Application Backups",
-        "veeam_backup_replication_protected_data.protected_data_vbr_get_all_application_backup_repositories",
+        "protected_data_vbr_get_all_application_backup_repositories",
         "VBR Application Backup",
         "applicationBackupRepositoryId",
         "lastBackupStatus",
@@ -87,202 +89,178 @@ COLLECTIONS: dict[str, Collection] = {
     ),
     "servers": Collection(
         "VBR Backup Servers",
-        "veeam_backup_replication_infrastructure.vbr_get_backup_servers",
+        "vbr_get_backup_servers",
         "VBR Backup Server",
         "backupServerId",
         "connectionState",
     ),
-    "cloud_connect_tenants": Collection(
-        "Cloud Connect Tenants", "veeam_cloud_connect.cloud_connect_get_cloud_tenants"
-    ),
+    "cloud_connect_tenants": Collection("Cloud Connect Tenants", "cloud_connect_get_cloud_tenants"),
     "cloud_connect_gateways": Collection(
-        "Cloud Connect Gateways", "veeam_cloud_connect.cloud_connect_get_cloud_gateways"
+        "Cloud Connect Gateways", "cloud_connect_get_cloud_gateways"
     ),
     "cloud_connect_gateway_pools": Collection(
-        "Cloud Connect Gateway Pools", "veeam_cloud_connect.cloud_connect_get_cloud_gateway_pools"
+        "Cloud Connect Gateway Pools", "cloud_connect_get_cloud_gateway_pools"
     ),
     "m365_organizations": Collection(
         "Microsoft 365 Organizations",
-        "veeam_backup_for_microsoft_365_infrastructure.vb_get_vbm_365_organizations",
+        "vb_get_vbm365_organizations",
     ),
     "m365_servers": Collection(
         "Microsoft 365 Servers",
-        "veeam_backup_for_microsoft_365_infrastructure.vb_get_vbm_365_servers",
+        "vb_get_vbm365_servers",
         "Microsoft 365 Server",
         "vb365ServerId",
         "connectionState",
     ),
     "m365_proxies": Collection(
         "Microsoft 365 Backup Proxies",
-        "veeam_backup_for_microsoft_365_infrastructure.vb_get_vbm_365_backup_proxies",
+        "vb_get_vbm365_backup_proxies",
         "Microsoft 365 Backup Proxy",
         "backupProxyId",
         "status",
     ),
     "m365_repositories": Collection(
         "Microsoft 365 Repositories",
-        "veeam_backup_for_microsoft_365_infrastructure.vb_get_vbm_365_backup_repositories",
+        "vb_get_vbm365_backup_repositories",
         "Microsoft 365 Repository",
         "backupRepositoryId",
     ),
     "m365_object_storage": Collection(
         "Microsoft 365 Object Storage Repositories",
-        "veeam_backup_for_microsoft_365_infrastructure.vb_get_vbm_365_object_storage_repositories",
+        "vb_get_vbm365_object_storage_repositories",
         "Microsoft 365 Object Storage Repository",
         "objectStorageRepositoryId",
     ),
     "m365_backup_jobs": Collection(
         "Microsoft 365 Backup Jobs",
-        "veeam_backup_for_microsoft_365_jobs.vb_365_jobs_get_vbm_365_backup_jobs",
+        "vb365_jobs_get_vbm365_backup_jobs",
         "Microsoft 365 Backup Job",
         "backupJobUid",
         "status",
     ),
     "m365_copy_jobs": Collection(
         "Microsoft 365 Copy Jobs",
-        "veeam_backup_for_microsoft_365_jobs.vb_365_jobs_get_vbm_365_copy_jobs",
+        "vb365_jobs_get_vbm365_copy_jobs",
         "Microsoft 365 Copy Job",
         "copyJobUid",
         "status",
     ),
     "m365_users": Collection(
         "Microsoft 365 Users",
-        "veeam_backup_for_microsoft_365_infrastructure.vb_get_all_vbm_365_users",
+        "vb_get_all_vbm365_users",
     ),
     "m365_groups": Collection(
         "Microsoft 365 Groups",
-        "veeam_backup_for_microsoft_365_infrastructure.vb_get_all_vbm_365_groups",
+        "vb_get_all_vbm365_groups",
     ),
     "m365_sites": Collection(
         "Microsoft 365 Sites",
-        "veeam_backup_for_microsoft_365_infrastructure.vb_get_all_vbm_365_sites",
+        "vb_get_all_vbm365_sites",
     ),
     "m365_teams": Collection(
         "Microsoft 365 Teams",
-        "veeam_backup_for_microsoft_365_infrastructure.vb_get_all_vbm_365_teams",
+        "vb_get_all_vbm365_teams",
     ),
     "m365_protected_users": Collection(
         "Protected Microsoft 365 Users",
-        "veeam_backup_for_microsoft_365_protected_data.protected_data_vb_get_all_vbm_365_protected_users",
+        "protected_data_vb_get_all_vbm365_protected_users",
     ),
     "m365_protected_groups": Collection(
         "Protected Microsoft 365 Groups",
-        "veeam_backup_for_microsoft_365_protected_data.protected_data_vb_get_all_vbm_365_protected_groups",
+        "protected_data_vb_get_all_vbm365_protected_groups",
     ),
     "m365_protected_sites": Collection(
         "Protected Microsoft 365 Sites",
-        "veeam_backup_for_microsoft_365_protected_data.protected_data_vb_get_all_vbm_365_protected_sites",
+        "protected_data_vb_get_all_vbm365_protected_sites",
     ),
     "m365_protected_teams": Collection(
         "Protected Microsoft 365 Teams",
-        "veeam_backup_for_microsoft_365_protected_data.protected_data_vb_get_all_vbm_365_protected_teams",
+        "protected_data_vb_get_all_vbm365_protected_teams",
     ),
     "vsphere_vcenters": Collection(
         "vSphere vCenters",
-        "v_mware_v_sphere_infrastructure.v_sphere_get_v_sphere_virtual_centers",
+        "v_sphere_get_v_sphere_virtual_centers",
     ),
-    "vsphere_hosts": Collection(
-        "vSphere Hosts", "v_mware_v_sphere_infrastructure.v_sphere_get_v_sphere_hosts"
-    ),
-    "vsphere_clusters": Collection(
-        "vSphere Clusters", "v_mware_v_sphere_infrastructure.v_sphere_get_v_sphere_host_clusters"
-    ),
-    "vsphere_datastores": Collection(
-        "vSphere Datastores", "v_mware_v_sphere_infrastructure.v_sphere_get_v_sphere_datastores"
-    ),
+    "vsphere_hosts": Collection("vSphere Hosts", "v_sphere_get_v_sphere_hosts"),
+    "vsphere_clusters": Collection("vSphere Clusters", "v_sphere_get_v_sphere_host_clusters"),
+    "vsphere_datastores": Collection("vSphere Datastores", "v_sphere_get_v_sphere_datastores"),
     "vsphere_datastore_clusters": Collection(
         "vSphere Datastore Clusters",
-        "v_mware_v_sphere_infrastructure.v_sphere_get_v_sphere_datastore_clusters",
+        "v_sphere_get_v_sphere_datastore_clusters",
     ),
     "vsphere_resource_pools": Collection(
         "vSphere Resource Pools",
-        "v_mware_v_sphere_infrastructure.v_sphere_get_v_sphere_resource_pools",
+        "v_sphere_get_v_sphere_resource_pools",
     ),
-    "vsphere_vms": Collection(
-        "vSphere VMs", "v_mware_v_sphere_infrastructure.v_sphere_get_v_sphere_vms"
-    ),
-    "vsphere_vapps": Collection(
-        "vSphere vApps", "v_mware_v_sphere_infrastructure.v_sphere_get_v_sphere_v_apps"
-    ),
+    "vsphere_vms": Collection("vSphere VMs", "v_sphere_get_v_sphere_vms"),
+    "vsphere_vapps": Collection("vSphere vApps", "v_sphere_get_v_sphere_v_apps"),
     "vcd_servers": Collection(
         "Cloud Director Servers",
-        "v_mware_cloud_director_infrastructure.cloud_director_get_cloud_directors",
+        "cloud_director_get_cloud_directors",
     ),
     "vcd_organizations": Collection(
         "Cloud Director Organizations",
-        "v_mware_cloud_director_infrastructure.cloud_director_get_vcd_organizations",
+        "cloud_director_get_vcd_organizations",
     ),
     "vcd_org_vdcs": Collection(
         "Cloud Director Organization VDCs",
-        "v_mware_cloud_director_infrastructure.cloud_director_get_vcd_organization_vdcs",
+        "cloud_director_get_vcd_organization_vdcs",
     ),
     "vcd_provider_vdcs": Collection(
         "Cloud Director Provider VDCs",
-        "v_mware_cloud_director_infrastructure.cloud_director_get_vcd_provider_vdcs",
+        "cloud_director_get_vcd_provider_vdcs",
     ),
     "vcd_datastores": Collection(
         "Cloud Director Datastores",
-        "v_mware_cloud_director_infrastructure.cloud_director_get_vcd_datastores",
+        "cloud_director_get_vcd_datastores",
     ),
     "vcd_vapps": Collection(
         "Cloud Director vApps",
-        "v_mware_cloud_director_infrastructure.cloud_director_get_vcd_v_apps",
+        "cloud_director_get_vcd_v_apps",
     ),
-    "hyperv_hosts": Collection(
-        "Hyper-V Hosts", "microsoft_hyper_v_infrastructure.hyper_v_get_hyper_v_hosts"
-    ),
-    "hyperv_clusters": Collection(
-        "Hyper-V Clusters", "microsoft_hyper_v_infrastructure.hyper_v_get_hyper_v_clusters"
-    ),
-    "hyperv_vms": Collection(
-        "Hyper-V VMs", "microsoft_hyper_v_infrastructure.hyper_v_get_hyper_v_vms"
-    ),
+    "hyperv_hosts": Collection("Hyper-V Hosts", "hyper_v_get_hyper_v_hosts"),
+    "hyperv_clusters": Collection("Hyper-V Clusters", "hyper_v_get_hyper_v_clusters"),
+    "hyperv_vms": Collection("Hyper-V VMs", "hyper_v_get_hyper_v_vms"),
     "hyperv_file_servers": Collection(
         "Hyper-V File Servers",
-        "microsoft_hyper_v_infrastructure.hyper_v_get_hyper_v_file_servers",
+        "hyper_v_get_hyper_v_file_servers",
     ),
-    "hyperv_file_shares": Collection(
-        "Hyper-V File Shares", "microsoft_hyper_v_infrastructure.hyper_v_get_hyper_v_file_shares"
-    ),
+    "hyperv_file_shares": Collection("Hyper-V File Shares", "hyper_v_get_hyper_v_file_shares"),
     "hyperv_physical_disks": Collection(
         "Hyper-V Physical Disks",
-        "microsoft_hyper_v_infrastructure.hyper_v_get_hyper_v_physical_disks",
+        "hyper_v_get_hyper_v_physical_disks",
     ),
-    "hyperv_sc_vmm_servers": Collection(
-        "SCVMM Servers", "microsoft_hyper_v_infrastructure.hyper_v_get_hyper_v_sc_vmm_servers"
-    ),
-    "public_cloud_vms": Collection(
-        "Public Cloud VMs", "public_cloud.public_cloud_get_public_cloud_vms"
-    ),
+    "hyperv_sc_vmm_servers": Collection("SCVMM Servers", "hyper_v_get_hyper_v_sc_vmm_servers"),
+    "public_cloud_vms": Collection("Public Cloud VMs", "public_cloud_get_public_cloud_vms"),
     "public_cloud_databases": Collection(
-        "Public Cloud Databases", "public_cloud.public_cloud_get_public_cloud_databases"
+        "Public Cloud Databases", "public_cloud_get_public_cloud_databases"
     ),
     "public_cloud_file_shares": Collection(
-        "Public Cloud File Shares", "public_cloud.public_cloud_get_public_cloud_file_shares"
+        "Public Cloud File Shares", "public_cloud_get_public_cloud_file_shares"
     ),
     "public_cloud_vm_backups": Collection(
         "Protected Public Cloud VMs",
-        "public_cloud_protected_data.protected_data_public_cloud_get_all_cloud_virtual_machine_backups",
+        "protected_data_public_cloud_get_all_cloud_virtual_machine_backups",
     ),
     "public_cloud_db_backups": Collection(
         "Protected Public Cloud Databases",
-        "public_cloud_protected_data.protected_data_public_cloud_get_all_protected_cloud_databases",
+        "protected_data_public_cloud_get_all_protected_cloud_databases",
     ),
     "public_cloud_file_backups": Collection(
         "Protected Public Cloud File Shares",
-        "public_cloud_protected_data.protected_data_public_cloud_get_all_protected_cloud_file_shares",
+        "protected_data_public_cloud_get_all_protected_cloud_file_shares",
     ),
     "public_cloud_network_backups": Collection(
         "Protected Public Cloud Networks",
-        "public_cloud_protected_data.protected_data_public_cloud_get_all_protected_cloud_networks",
+        "protected_data_public_cloud_get_all_protected_cloud_networks",
     ),
 }
 
-SERVICE_INFO = "about.about_get_service_info"
-LICENSE_INFO = "licensing.licensing_get_info"
-LICENSE_USAGE = "licensing.licensing_get_current_usage"
-TRIGGERED_ALARMS = "alarms.alarms_get_triggered_alarms"
-RESOLVE_ALARMS = "alarms.alarms_resolve_triggered_alarms"
+SERVICE_INFO = "about_get_service_info"
+LICENSE_INFO = "licensing_get_info"
+LICENSE_USAGE = "licensing_get_current_usage"
+TRIGGERED_ALARMS = "alarms_get_triggered_alarms"
+RESOLVE_ALARMS = "alarms_resolve_triggered_alarms"
 
 # Operations every API version is called with, whatever collections it supports.
 SERVICE_OPERATIONS = (SERVICE_INFO, LICENSE_INFO, LICENSE_USAGE, TRIGGERED_ALARMS, RESOLVE_ALARMS)
@@ -321,8 +299,6 @@ def as_dict(value: Any) -> dict[str, Any]:
     """Convert an SDK model to a dictionary."""
     if value is None:
         return {}
-    if hasattr(value, "to_dict"):
-        return value.to_dict()
     return value if isinstance(value, dict) else {}
 
 
@@ -353,7 +329,7 @@ class VeeamOneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     config_entry: ConfigEntry
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, client: VeeamClient, api_version: str
+        self, hass: HomeAssistant, entry: ConfigEntry, client: SdkClient, api_version: str
     ) -> None:
         super().__init__(
             hass,
@@ -405,7 +381,7 @@ class VeeamOneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Await a request, keeping the previous value if it fails."""
         try:
             return await request
-        except VeeamAuthenticationError:
+        except (AuthError, SessionError):
             raise
         except Exception as err:  # noqa: BLE001 - one endpoint must not fail the update
             _LOGGER.debug("Veeam ONE %s request failed: %s", name, err)
@@ -415,30 +391,54 @@ class VeeamOneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _collection(self, key: str, collection: Collection) -> tuple[list[dict], int] | None:
         try:
             return await self._fetch_all(collection.operation, all_pages=bool(collection.id_key))
-        except VeeamAuthenticationError:
+        except (AuthError, SessionError):
             raise
         except Exception as err:  # noqa: BLE001 - an unlicensed or absent platform is normal
             _LOGGER.debug("Veeam ONE collection %s failed: %s", key, err)
             self.errors[key] = repr(err)
             return None
 
+    async def _gather(self) -> tuple[Any, ...]:
+        return await asyncio.gather(
+            self._fetch(SERVICE_INFO),
+            self._optional("license", self._fetch(LICENSE_INFO), {}),
+            self._optional("license_usage", self._fetch(LICENSE_USAGE), {}),
+            self._optional("alarms", self._alarms(), []),
+            asyncio.gather(
+                *(self._collection(key, spec) for key, spec in self.collections.items())
+            ),
+        )
+
     async def _async_update_data(self) -> dict[str, Any]:
+        """Poll every endpoint.
+
+        A ``SessionError`` means the server dropped the session; the SDK logs in again on
+        the next call, so the poll (all reads) is retried once. An ``AuthError`` counts as
+        the server being unavailable until refusals have gone on for ``AUTH_GRACE``; only
+        then does it start the reauth flow.
+        """
         previous = self.data or {}
         self.errors = {}
         try:
             async with asyncio.timeout(UPDATE_TIMEOUT):
-                service, license_info, license_usage, alarms, results = await asyncio.gather(
-                    self._fetch(SERVICE_INFO),
-                    self._optional("license", self._fetch(LICENSE_INFO), {}),
-                    self._optional("license_usage", self._fetch(LICENSE_USAGE), {}),
-                    self._optional("alarms", self._alarms(), []),
-                    asyncio.gather(
-                        *(self._collection(key, spec) for key, spec in self.collections.items())
-                    ),
-                )
-        except VeeamAuthenticationError as err:
+                try:
+                    results = await self._gather()
+                except SessionError as err:
+                    _LOGGER.debug("Session rejected (%s); retrying the poll once", err)
+                    self.errors = {}
+                    results = await self._gather()
+        except AuthError as err:
+            placeholders = {"username": str(self.config_entry.data.get(CONF_USERNAME, ""))}
+            if not auth_refusal_is_final(self.hass, self.entry_id):
+                raise UpdateFailed(
+                    translation_domain=DOMAIN,
+                    translation_key="credentials_refused_retrying",
+                    translation_placeholders=placeholders,
+                ) from err
             raise ConfigEntryAuthFailed(
-                translation_domain=DOMAIN, translation_key="authentication_failed"
+                translation_domain=DOMAIN,
+                translation_key="authentication_failed",
+                translation_placeholders=placeholders,
             ) from err
         except Exception as err:
             raise UpdateFailed(
@@ -446,6 +446,8 @@ class VeeamOneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 translation_key="update_failed",
                 translation_placeholders={"error": str(err) or type(err).__name__},
             ) from err
+        auth_accepted(self.hass, self.entry_id)
+        service, license_info, license_usage, alarms, results = results
 
         totals: dict[str, int] = dict(previous.get("totals", {}))
         resources: dict[str, dict[str, dict[str, Any]]] = dict(previous.get("resources", {}))

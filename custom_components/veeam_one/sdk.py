@@ -1,105 +1,121 @@
-"""Veeam ONE SDK helpers."""
+"""The integration's view of veeam-one 1.x.
+
+veeam-one 1.x is one Rust-backed client for every API revision. It answers with plain dicts
+keyed by the wire's camelCase names, which is what the coordinator already stores, and raises
+on an error status. Which operations a version has comes from the SDK's own table
+(:func:`veeam_one.supports`), so nothing here imports per-version modules and nothing blocks
+the event loop.
+"""
 
 from __future__ import annotations
 
-import importlib
-import logging
-import ssl
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
-from homeassistant.util.ssl import get_default_context, get_default_no_verify_context
 
-from veeam_one import VeeamAuthenticationError, VeeamClient
-from veeam_one.versions import VERSION_TO_PACKAGE
+from veeam_one import (
+    DEFAULT_PORTS,
+    KNOWN_VERSIONS,
+    ApiError,
+    AuthError,
+    SessionError,
+    TransportError,
+    VeeamClient,
+    VeeamError,
+    detect_api_version,
+    detect_rest_api,
+    supports,
+)
 
 from .const import CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL, REQUEST_TIMEOUT
 
-_LOGGER = logging.getLogger(__name__)
+__all__ = [
+    "API_VERSIONS",
+    "DEFAULT_PORTS",
+    "ApiError",
+    "AuthError",
+    "SdkClient",
+    "SessionError",
+    "TransportError",
+    "VeeamError",
+    "create_client",
+    "detect_api_version",
+    "detect_rest_api",
+    "fetch",
+    "supports",
+]
 
-# API versions this veeam-one can speak, newest last
-API_VERSIONS = tuple(VERSION_TO_PACKAGE)
-
-REVOKE_TOKEN = "authentication.authentication_revoke_token"
+API_VERSIONS: tuple[str, ...] = tuple(KNOWN_VERSIONS)
 
 
-class VeeamOneApiError(Exception):
-    """Veeam ONE answered a request with a non-success status."""
+class SdkClient:
+    """One Veeam ONE session, created by :meth:`connect`.
 
-
-def ssl_context(verify_ssl: bool) -> ssl.SSLContext:
-    """Home Assistant's shared SSL context.
-
-    httpx2 would otherwise build its own and load the CA bundle from disk inside the
-    event loop.
+    ``call`` returns the decoded JSON. Errors raise: :class:`TransportError`,
+    :class:`AuthError`, :class:`SessionError` and :class:`ApiError` for an error status.
     """
-    return get_default_context() if verify_ssl else get_default_no_verify_context()
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        username: str,
+        password: str,
+        api_version: str,
+        verify_tls: bool,
+        timeout: float,
+    ) -> None:
+        self._base_url = base_url
+        self._username = username
+        self._password = password
+        self.api_version = api_version
+        self._verify_tls = verify_tls
+        self._timeout = timeout
+        self._client: VeeamClient | None = None
+
+    async def connect(self) -> None:
+        """Log in. Raises AuthError when the credentials are refused."""
+        self._client = await VeeamClient.connect(
+            self._base_url,
+            self._username,
+            self._password,
+            api_version=self.api_version,
+            verify_tls=self._verify_tls,
+            timeout=self._timeout,
+        )
+
+    async def call(self, operation: str, **kwargs: Any) -> Any:
+        """Call an operation by its snake_case name; ``None`` arguments are left out."""
+        if self._client is None:
+            raise SessionError("not connected")
+        body = kwargs.pop("body", None)
+        params = {name.rstrip("_"): value for name, value in kwargs.items() if value is not None}
+        return await self._client.call(operation, params or None, body)
+
+    async def close(self) -> None:
+        """Log out, revoking the session. Never raises: it runs on unload and after failures."""
+        client, self._client = self._client, None
+        if client is None:
+            return
+        try:
+            await client.logout()
+        except Exception:  # noqa: BLE001 - the session is gone either way
+            return
 
 
-def create_client(data: Mapping[str, Any], api_version: str) -> VeeamClient:
-    """Create the Veeam ONE smart client."""
-    return VeeamClient(
-        host=f"https://{data[CONF_HOST]}:{data[CONF_PORT]}",
+def create_client(data: Mapping[str, Any], api_version: str) -> SdkClient:
+    """A client for a config entry's (or a flow's) connection details."""
+    return SdkClient(
+        base_url=f"https://{data[CONF_HOST]}:{data[CONF_PORT]}",
         username=data[CONF_USERNAME],
         password=data[CONF_PASSWORD],
         api_version=api_version,
-        verify_ssl=ssl_context(data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)),
+        verify_tls=bool(data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)),
         timeout=REQUEST_TIMEOUT,
     )
 
 
-def prepare_sdk(api_version: str, operations: Iterable[str] = ()) -> None:
-    """Import the SDK modules the integration uses.
-
-    Blocking — imports read the filesystem — so it runs in an executor. The SDK resolves
-    modules with importlib at call time, which would otherwise land on the event loop.
-    """
-    package = VERSION_TO_PACKAGE[api_version]
-    modules = [
-        f"{package}.client",
-        f"{package}.models",  # imports every model module eagerly
-        f"{package}.api.authentication.authentication_create_token",
-        f"{package}.api.{REVOKE_TOKEN}",
-        *(f"{package}.api.{operation}" for operation in operations),
-    ]
-    for module in modules:
-        try:
-            importlib.import_module(module)
-        except ImportError as err:
-            _LOGGER.debug("Could not pre-import %s: %s", module, err)
-
-
-def model(client: VeeamClient, name: str, cls: str) -> Any:
-    """A generated model class from the client's API version (already imported)."""
-    return getattr(importlib.import_module(f"{client.package}.models.{name}"), cls)
-
-
-async def fetch(client: VeeamClient, operation: str, **kwargs: Any) -> Any:
-    """Call an operation and return its parsed body, raising on any non-2xx status.
-
-    The generated `asyncio` functions return None for an error status instead of raising,
-    which makes a failed endpoint indistinguishable from an empty one.
-    """
-    function = importlib.import_module(f"{client.package}.api.{operation}").asyncio_detailed
-    response = await client.call(function, **kwargs)
-    status = int(response.status_code)
-    if status == 401:
-        raise VeeamAuthenticationError(f"{operation} returned HTTP 401")
-    if not 200 <= status < 300:
-        raise VeeamOneApiError(f"{operation} returned HTTP {status}")
-    return response.parsed
-
-
-async def revoke(client: VeeamClient) -> None:
-    """Revoke the client's refresh token, so a validation login leaves no session behind."""
-    token = getattr(client, "_refresh_token", None)
-    if not token:
-        return
-    body = model(
-        client, "authentication_revoke_token_data_body", "AuthenticationRevokeTokenDataBody"
-    )
-    try:
-        await fetch(client, REVOKE_TOKEN, body=body(token=token))
-    except Exception as err:  # noqa: BLE001 - revoking is a courtesy
-        _LOGGER.debug("Could not revoke the validation token: %s", err)
+async def fetch(client: SdkClient, operation: str, **kwargs: Any) -> Any:
+    """Call an operation and return its decoded JSON."""
+    return await client.call(operation, **kwargs)

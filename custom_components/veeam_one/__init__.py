@@ -16,13 +16,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
-from veeam_one import VeeamAuthenticationError
-
 from .api_version import async_resolve_api_version, configured_api_version
+from .auth_grace import auth_accepted, auth_refusal_is_final
 from .const import CONNECT_TIMEOUT, DEFAULT_NAME, DOMAIN, LICENSE_WARNING_DAYS
-from .coordinator import VeeamOneCoordinator, operations_for
+from .coordinator import VeeamOneCoordinator
 from .entity import parse_timestamp, resource_identifier
-from .sdk import create_client, prepare_sdk
+from .sdk import AuthError, create_client
 from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -41,17 +40,24 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Veeam ONE."""
     api_version = await async_resolve_api_version(hass, entry.data, configured_api_version(entry))
-    await hass.async_add_executor_job(prepare_sdk, api_version, operations_for(api_version))
     client = create_client(entry.data, api_version)
     try:
         async with asyncio.timeout(CONNECT_TIMEOUT):
             await client.connect()
-    except VeeamAuthenticationError as err:
+    except AuthError as err:
         await client.close()
+        placeholders = {"username": entry.data[CONF_USERNAME]}
+        if not auth_refusal_is_final(hass, entry.entry_id):
+            # The server may still be starting; retry before asking for the password.
+            raise ConfigEntryNotReady(
+                translation_domain=DOMAIN,
+                translation_key="credentials_refused_retrying",
+                translation_placeholders=placeholders,
+            ) from err
         raise ConfigEntryAuthFailed(
             translation_domain=DOMAIN,
             translation_key="authentication_failed",
-            translation_placeholders={"username": entry.data[CONF_USERNAME]},
+            translation_placeholders=placeholders,
         ) from err
     except Exception as err:
         await client.close()
@@ -64,6 +70,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "error": str(err) or type(err).__name__,
             },
         ) from err
+    auth_accepted(hass, entry.entry_id)
     coordinator = VeeamOneCoordinator(hass, entry, client, api_version)
     try:
         await coordinator.async_config_entry_first_refresh()

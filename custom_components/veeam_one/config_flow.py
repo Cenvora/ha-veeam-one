@@ -20,8 +20,6 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import selector
 
-from veeam_one import VeeamAuthenticationError
-
 from .api_version import async_find_other_port, async_resolve_api_version, configured_api_version
 from .const import (
     AUTO_API_VERSION,
@@ -32,7 +30,7 @@ from .const import (
     DEFAULT_VERIFY_SSL,
     DOMAIN,
 )
-from .sdk import API_VERSIONS, create_client, prepare_sdk, revoke
+from .sdk import API_VERSIONS, AuthError, create_client
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,13 +58,11 @@ async def validate_input(hass: HomeAssistant, data: Mapping[str, Any]) -> None:
     so every setup re-resolves it.
     """
     api_version = await async_resolve_api_version(hass, data)
-    await hass.async_add_executor_job(prepare_sdk, api_version)
     client = create_client(data, api_version)
     try:
         async with asyncio.timeout(CONNECT_TIMEOUT):
             await client.connect()
-        await revoke(client)
-    except VeeamAuthenticationError as err:
+    except AuthError as err:
         # Refused credentials prove the port is right, so there is nothing to probe
         raise InvalidAuth from err
     except Exception as err:
@@ -75,6 +71,7 @@ async def validate_input(hass: HomeAssistant, data: Mapping[str, Any]) -> None:
             raise WrongPort(port) from err
         raise CannotConnect(str(err)) from err
     finally:
+        # Logs out, so the test session does not linger on the server
         await client.close()
 
 

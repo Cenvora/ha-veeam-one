@@ -130,6 +130,9 @@
     }
   },
   "exceptions": {
+    "credentials_refused_retrying": {
+      "message": "Veeam ONE refused the credentials for {username}; retrying in case it is still starting up"
+    },
     "authentication_failed": {
       "message": "Veeam ONE rejected the credentials for {username}"
     },
