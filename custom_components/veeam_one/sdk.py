@@ -1,10 +1,11 @@
 """The integration's view of veeam-one 1.x.
 
-veeam-one 1.x is one Rust-backed client for every API revision. It answers with plain dicts
-keyed by the wire's camelCase names, which is what the coordinator already stores, and raises
-on an error status. Which operations a version has comes from the SDK's own table
-(:func:`veeam_one.supports`), so nothing here imports per-version modules and nothing blocks
-the event loop.
+veeam-one 1.x is one Rust-backed client for every API revision. Its raw calls (``call_raw``)
+answer with plain dicts keyed by the wire's camelCase names, which is what the coordinator
+already stores, and raise on an error status. They skip the SDK's Pydantic models, so every
+field the server sends reaches the coordinator. Which operations a version has comes from
+the SDK's own table (:func:`veeam_one.supports`), so nothing here imports per-version modules
+and nothing blocks the event loop.
 """
 
 from __future__ import annotations
@@ -76,14 +77,16 @@ class SdkClient:
 
     async def connect(self) -> None:
         """Log in. Raises AuthError when the credentials are refused."""
-        self._client = await VeeamClient.connect(
+        client = VeeamClient(
             self._base_url,
-            self._username,
-            self._password,
             api_version=self.api_version,
-            verify_tls=self._verify_tls,
+            verify_ssl=self._verify_tls,
+            username=self._username,
+            password=self._password,
             timeout=self._timeout,
         )
+        await client.connect()
+        self._client = client
 
     async def call(self, operation: str, **kwargs: Any) -> Any:
         """Call an operation by its snake_case name; ``None`` arguments are left out."""
@@ -91,7 +94,7 @@ class SdkClient:
             raise SessionError("not connected")
         body = kwargs.pop("body", None)
         params = {name.rstrip("_"): value for name, value in kwargs.items() if value is not None}
-        return await self._client.call(operation, params or None, body)
+        return await self._client.call_raw(operation, params or None, body)
 
     async def close(self) -> None:
         """Log out, revoking the session. Never raises: it runs on unload and after failures."""

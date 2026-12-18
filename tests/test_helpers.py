@@ -96,7 +96,7 @@ async def test_sdk_client_drops_unset_params_and_trailing_underscores():
         timeout=5.0,
     )
     inner = AsyncMock(return_value={"version": "13"})
-    client._client = AsyncMock(call=inner)
+    client._client = AsyncMock(call_raw=inner)
     assert await client.call("about_get_service_info", limit=5, filter_=None, type_="x") == {
         "version": "13"
     }
