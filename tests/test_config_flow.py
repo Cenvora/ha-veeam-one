@@ -67,6 +67,9 @@ async def test_user_flow_creates_entry(hass: HomeAssistant, client) -> None:
     assert result["title"] == "Veeam ONE (one.example)"
     # "auto" is stored as the intent, not the version it resolved to
     assert result["data"]["api_version"] == "auto"
+    # The guards stay on unless the user turns them off
+    assert result["data"]["follow_redirects"] is False
+    assert result["data"]["unlimited_response_size"] is False
     client.close.assert_awaited()
 
 
@@ -186,7 +189,23 @@ async def test_options_flow_stores_api_version(hass: HomeAssistant, client) -> N
         result["flow_id"], {"api_version": "2.3"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {"api_version": "2.3"}
+    assert entry.options == {
+        "api_version": "2.3",
+        "follow_redirects": False,
+        "unlimited_response_size": False,
+    }
+
+
+async def test_options_flow_stores_the_guard_opt_outs(hass: HomeAssistant, client) -> None:
+    entry = _entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"api_version": "2.3", "follow_redirects": True, "unlimited_response_size": True},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["follow_redirects"] is True
+    assert entry.options["unlimited_response_size"] is True
 
 
 async def test_options_flow_reports_errors(hass: HomeAssistant, client) -> None:

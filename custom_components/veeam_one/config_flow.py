@@ -24,9 +24,13 @@ from .api_version import async_find_other_port, async_resolve_api_version, confi
 from .const import (
     AUTO_API_VERSION,
     CONF_API_VERSION,
+    CONF_FOLLOW_REDIRECTS,
+    CONF_UNLIMITED_RESPONSE,
     CONF_VERIFY_SSL,
     CONNECT_TIMEOUT,
+    DEFAULT_FOLLOW_REDIRECTS,
     DEFAULT_PORT,
+    DEFAULT_UNLIMITED_RESPONSE,
     DEFAULT_VERIFY_SSL,
     DOMAIN,
 )
@@ -104,6 +108,20 @@ def _api_version_selector() -> selector.SelectSelector:
     )
 
 
+def _guard_schema(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any]:
+    """The opt-outs for veeam-one's redirect and response-size guards."""
+    return {
+        probatio.Optional(
+            CONF_FOLLOW_REDIRECTS,
+            default=defaults.get(CONF_FOLLOW_REDIRECTS, DEFAULT_FOLLOW_REDIRECTS),
+        ): cv.boolean,
+        probatio.Optional(
+            CONF_UNLIMITED_RESPONSE,
+            default=defaults.get(CONF_UNLIMITED_RESPONSE, DEFAULT_UNLIMITED_RESPONSE),
+        ): cv.boolean,
+    }
+
+
 def _connection_schema(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any]:
     return {
         probatio.Required(
@@ -117,6 +135,7 @@ def _connection_schema(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any
         probatio.Optional(
             CONF_VERIFY_SSL, default=defaults.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)
         ): cv.boolean,
+        **_guard_schema(defaults),
     }
 
 
@@ -185,7 +204,9 @@ class VeeamOneConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=probatio.Schema(_connection_schema(user_input or entry.data)),
+            data_schema=probatio.Schema(
+                _connection_schema(user_input or {**entry.data, **entry.options})
+            ),
             errors=errors,
             description_placeholders=placeholders,
         )
@@ -222,7 +243,7 @@ class VeeamOneConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class VeeamOneOptionsFlow(OptionsFlowWithReload):
-    """Choose the API version. Reloads the entry when it changes."""
+    """Choose the API version and the response guards. Reloads the entry when it changes."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -240,7 +261,10 @@ class VeeamOneOptionsFlow(OptionsFlowWithReload):
         return self.async_show_form(
             step_id="init",
             data_schema=probatio.Schema(
-                {probatio.Required(CONF_API_VERSION, default=current): _api_version_selector()}
+                {
+                    probatio.Required(CONF_API_VERSION, default=current): _api_version_selector(),
+                    **_guard_schema({**self.config_entry.data, **self.config_entry.options}),
+                }
             ),
             errors=errors,
             description_placeholders=placeholders,

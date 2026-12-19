@@ -29,7 +29,16 @@ from veeam_one import (
     supports,
 )
 
-from .const import CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL, REQUEST_TIMEOUT
+from .const import (
+    CONF_FOLLOW_REDIRECTS,
+    CONF_UNLIMITED_RESPONSE,
+    CONF_VERIFY_SSL,
+    DEFAULT_FOLLOW_REDIRECTS,
+    DEFAULT_UNLIMITED_RESPONSE,
+    DEFAULT_VERIFY_SSL,
+    MAX_RESPONSE_BYTES,
+    REQUEST_TIMEOUT,
+)
 
 __all__ = [
     "API_VERSIONS",
@@ -66,6 +75,8 @@ class SdkClient:
         api_version: str,
         verify_tls: bool,
         timeout: float,
+        follow_redirects: bool = DEFAULT_FOLLOW_REDIRECTS,
+        unlimited_response: bool = DEFAULT_UNLIMITED_RESPONSE,
     ) -> None:
         self._base_url = base_url
         self._username = username
@@ -73,6 +84,8 @@ class SdkClient:
         self.api_version = api_version
         self._verify_tls = verify_tls
         self._timeout = timeout
+        self._follow_redirects = follow_redirects
+        self._unlimited_response = unlimited_response
         self._client: VeeamClient | None = None
 
     async def connect(self) -> None:
@@ -84,6 +97,9 @@ class SdkClient:
             username=self._username,
             password=self._password,
             timeout=self._timeout,
+            follow_redirects=self._follow_redirects,
+            # 0 lifts the cap
+            max_response_bytes=0 if self._unlimited_response else MAX_RESPONSE_BYTES,
         )
         await client.connect()
         self._client = client
@@ -116,6 +132,8 @@ def create_client(data: Mapping[str, Any], api_version: str) -> SdkClient:
         api_version=api_version,
         verify_tls=bool(data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)),
         timeout=REQUEST_TIMEOUT,
+        follow_redirects=bool(data.get(CONF_FOLLOW_REDIRECTS, DEFAULT_FOLLOW_REDIRECTS)),
+        unlimited_response=bool(data.get(CONF_UNLIMITED_RESPONSE, DEFAULT_UNLIMITED_RESPONSE)),
     )
 
 
