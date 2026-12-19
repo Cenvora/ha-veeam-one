@@ -94,6 +94,10 @@ The integration supports the following configuration options:
     self-signed one Veeam ONE installs
 - **API Version**: REST API version to use. Defaults to *Automatic*, which detects the newest
   version the server serves (also changeable later via integration options)
+- **Follow redirects**: Follow HTTP redirects from the server (default: disabled)
+- **Remove the response size limit**: Lift the cap on response bodies (default: disabled)
+
+See [Response guards](#response-guards) for what these two do.
 
 ### Via UI (Recommended)
 
@@ -112,7 +116,21 @@ The integration supports the following configuration options:
 ### Options
 
 **Configure** on the integration entry changes the API version (Automatic or a fixed version)
-and reloads the integration.
+and the two response guards below, and reloads the integration.
+
+#### Response guards
+
+The veeam-one library protects the connection by default, and the integration keeps both
+protections on:
+
+- **Redirects are refused.** A redirect from the server is treated as an error rather than
+  followed, so credentials are never sent to another host. Turn on **Follow redirects** only
+  if the server sits behind a proxy that legitimately redirects.
+- **Response bodies are capped at 16 MiB.** A larger response fails the request. Turn on
+  **Remove the response size limit** only if a collection is legitimately larger than that.
+
+Both options are off by default. They are set in the initial form, under **Reconfigure** and
+under **Configure**; a value saved under **Configure** takes precedence.
 
 ### Reconfiguration
 

@@ -18,7 +18,7 @@
     "veeam_one"
   ],
   "requirements": [
-    "veeam-one>=1.1.0,<2"
+    "veeam-one>=1.2.0,<2"
   ],
   "version": "1.1.1"
 }

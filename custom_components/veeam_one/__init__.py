@@ -40,7 +40,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Veeam ONE."""
     api_version = await async_resolve_api_version(hass, entry.data, configured_api_version(entry))
-    client = create_client(entry.data, api_version)
+    client = create_client({**entry.data, **entry.options}, api_version)
     try:
         async with asyncio.timeout(CONNECT_TIMEOUT):
             await client.connect()
