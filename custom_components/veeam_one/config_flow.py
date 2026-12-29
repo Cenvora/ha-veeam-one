@@ -38,6 +38,11 @@ from .sdk import API_VERSIONS, AuthError, create_client
 
 _LOGGER = logging.getLogger(__name__)
 
+# Declared as a password so the frontend masks it and password managers treat it as one
+PASSWORD_SELECTOR = selector.TextSelector(
+    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+)
+
 
 class CannotConnect(HomeAssistantError):
     """The server could not be reached, or did not answer usefully."""
@@ -131,7 +136,7 @@ def _connection_schema(defaults: Mapping[str, Any]) -> dict[probatio.Marker, Any
         probatio.Required(
             CONF_USERNAME, default=defaults.get(CONF_USERNAME, probatio.UNDEFINED)
         ): cv.string,
-        probatio.Required(CONF_PASSWORD): cv.string,
+        probatio.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
         probatio.Optional(
             CONF_VERIFY_SSL, default=defaults.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)
         ): cv.boolean,
@@ -234,7 +239,7 @@ class VeeamOneConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=probatio.Schema(
                 {
                     probatio.Required(CONF_USERNAME, default=entry.data[CONF_USERNAME]): cv.string,
-                    probatio.Required(CONF_PASSWORD): cv.string,
+                    probatio.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
                 }
             ),
             errors=errors,

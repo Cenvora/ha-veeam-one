@@ -180,7 +180,7 @@ repository and backup server it reports.
 - **Connected**: whether the latest poll of the REST API succeeded
 - **Version**: installed Veeam ONE version
 - **Active alarms**: triggered alarms with status Error or Warning; the `alarms` attribute lists
-  them (ID, name, status, time, object, description), newest first, up to 50
+  them (ID, name, status, triggered time, object, description, repeat count), newest first, up to 50
 - **Error alarms** and **Warning alarms**: the same, split by status
 - **License type**, **package**, **company**, **Licensed instances** and **Licensed sockets**
 - **License days remaining** and **License support days remaining** (negative once expired),
