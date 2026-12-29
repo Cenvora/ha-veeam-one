@@ -383,7 +383,7 @@ class VeeamOneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await request
         except (AuthError, SessionError):
             raise
-        except Exception as err:  # noqa: BLE001 - one endpoint must not fail the update
+        except Exception as err:  # one endpoint must not fail the update
             _LOGGER.debug("Veeam ONE %s request failed: %s", name, err)
             self.errors[name] = repr(err)
             return (self.data or {}).get(name, default)
@@ -393,7 +393,7 @@ class VeeamOneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await self._fetch_all(collection.operation, all_pages=bool(collection.id_key))
         except (AuthError, SessionError):
             raise
-        except Exception as err:  # noqa: BLE001 - an unlicensed or absent platform is normal
+        except Exception as err:  # an unlicensed or absent platform is normal
             _LOGGER.debug("Veeam ONE collection %s failed: %s", key, err)
             self.errors[key] = repr(err)
             return None

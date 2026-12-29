@@ -58,7 +58,7 @@ async def async_resolve_api_version(
             f"https://{data[CONF_HOST]}:{data.get(CONF_PORT, DEFAULT_PORT)}",
             verify_tls=bool(verify_ssl),
         )
-    except Exception as err:  # noqa: BLE001 - detection must never fail setup
+    except Exception as err:  # detection must never fail setup
         _LOGGER.debug("API version detection failed: %r", err)
         detected = None
 
@@ -89,7 +89,7 @@ async def async_find_other_port(hass: HomeAssistant, data: Mapping[str, Any]) ->
             ports=others,
             verify_tls=bool(verify_ssl),
         )
-    except Exception as err:  # noqa: BLE001 - a failed probe just means no advice to give
+    except Exception as err:  # a failed probe just means no advice to give
         _LOGGER.debug("Port probe failed: %r", err)
         return None
     return endpoint.port if endpoint else None

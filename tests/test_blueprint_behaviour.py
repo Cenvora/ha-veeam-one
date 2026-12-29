@@ -15,22 +15,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-pytest.importorskip("pytest_homeassistant")
-
-from homeassistant.components import automation  # noqa: E402
-from homeassistant.core import HomeAssistant, ServiceCall  # noqa: E402
-from homeassistant.helpers import device_registry as dr  # noqa: E402
-from homeassistant.helpers import entity_registry as er  # noqa: E402
-from homeassistant.setup import async_setup_component  # noqa: E402
-from homeassistant.util import dt as dt_util  # noqa: E402
-from pytest_homeassistant.common import (  # noqa: E402
+from homeassistant.components import automation
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import (
     MockConfigEntry,
     async_fire_time_changed,
     async_mock_service,
 )
 
-from custom_components.veeam_one.const import DOMAIN  # noqa: E402
+from custom_components.veeam_one.const import DOMAIN
 
 BLUEPRINT_DIR = Path(__file__).parent.parent / "blueprints" / "automation" / "veeam_one"
 
